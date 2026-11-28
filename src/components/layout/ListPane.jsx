@@ -3,6 +3,18 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { Hash, Megaphone, Plus, ChevronDown, ChevronRight, MessageSquare, Check, Filter } from 'lucide-react';
 
+const UnreadBadge = ({ count, compact = false }) => {
+  if (!count || count <= 0) return null;
+  return (
+    <span
+      aria-label={`${count} unread messages`}
+      className={`${compact ? 'min-w-4 h-4 px-1' : 'min-w-5 h-5 px-1.5'} rounded-full bg-[#C4314B] text-white text-[10px] font-extrabold flex items-center justify-center flex-none shadow-xs`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+};
+
 export const ListPane = () => {
   const {
     currentApp,
@@ -12,9 +24,11 @@ export const ListPane = () => {
     setCurrentBrand,
     currentChannelId,
     setCurrentChannelId,
+    markChannelRead,
     chats,
     currentChatId,
     setCurrentChatId,
+    markChatRead,
     activities,
     setIsNewChannelOpen,
     setIsNewChatOpen,
@@ -81,6 +95,7 @@ export const ListPane = () => {
             {brands.map(brand => {
               const brandChannels = channels.filter(c => c.brandId === brand.id);
               const isExpanded = !!expandedBrands[brand.id];
+              const brandUnreadCount = brandChannels.reduce((acc, ch) => acc + (ch.unreadCounts?.[user?._id] || 0), 0);
 
               return (
                 <div key={brand.id} className="space-y-0.5">
@@ -101,11 +116,14 @@ export const ListPane = () => {
                         {brand.name}
                       </span>
                     </div>
-                    {isExpanded ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
-                    )}
+                    <div className="flex items-center gap-1.5 flex-none">
+                      {!isExpanded && <UnreadBadge count={brandUnreadCount} compact />}
+                      {isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
+                      )}
+                    </div>
                   </button>
 
                   {/* Channels under Brand */}
@@ -113,6 +131,7 @@ export const ListPane = () => {
                     <div className="pl-3 space-y-0.5">
                       {brandChannels.map(ch => {
                         const isSelected = currentChannelId === ch.id;
+                        const unreadCount = ch.unreadCounts?.[user?._id] || 0;
 
                         return (
                           <button
@@ -122,10 +141,13 @@ export const ListPane = () => {
                               setCurrentChannelId(ch.id);
                               setCurrentBrand(ch.brandId);
                               setIsMobileChannelOpen(true);
+                              markChannelRead(ch.id);
                             }}
                             className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-left text-xs transition-all ${
                               isSelected
                                 ? 'bg-white dark:bg-[#323232] text-gray-900 dark:text-white font-bold shadow-xs border-l-3 border-[#5B5FC7]'
+                                : unreadCount > 0
+                                ? 'bg-rose-50/60 dark:bg-rose-950/20 text-gray-950 dark:text-white font-bold hover:bg-rose-50 dark:hover:bg-rose-950/30'
                                 : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-200/40 dark:hover:bg-gray-800/40 font-medium'
                             }`}
                           >
@@ -135,6 +157,7 @@ export const ListPane = () => {
                               <Hash className="w-3.5 h-3.5 text-gray-400 flex-none" />
                             )}
                             <span className="truncate flex-1">{ch.name}</span>
+                            <UnreadBadge count={unreadCount} />
                           </button>
                         );
                       })}
@@ -172,6 +195,7 @@ export const ListPane = () => {
                 const partner = getChatPartner(chat);
                 const isSelected = currentChatId === chat._id;
                 const statusColor = partner.status === 'busy' || partner.status === 'dnd' ? '#C4314B' : partner.status === 'away' || partner.status === 'brb' ? '#FFAA44' : '#6BB700';
+                const unreadCount = chat.unreadCounts?.[user?._id] || 0;
 
                 return (
                   <button
@@ -180,10 +204,13 @@ export const ListPane = () => {
                     onClick={() => {
                       setCurrentChatId(chat._id);
                       setIsMobileChatOpen(true);
+                      markChatRead(chat._id);
                     }}
                     className={`w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition-all ${
                       isSelected
                         ? 'bg-white dark:bg-[#323232] shadow-xs'
+                        : unreadCount > 0
+                        ? 'bg-rose-50/60 dark:bg-rose-950/20 hover:bg-rose-50 dark:hover:bg-rose-950/30'
                         : 'hover:bg-gray-200/40 dark:hover:bg-gray-800/40'
                     }`}
                   >
@@ -204,16 +231,19 @@ export const ListPane = () => {
                     {/* Chat snippet */}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                        <span className={`text-xs truncate ${unreadCount > 0 ? 'font-extrabold text-gray-950 dark:text-white' : 'font-bold text-gray-900 dark:text-white'}`}>
                           {partner.name}
                         </span>
-                        <span className="text-[10px] text-gray-400 flex-none">
+                        <span className={`text-[10px] flex-none ${unreadCount > 0 ? 'font-bold text-[#C4314B] dark:text-[#FF6B81]' : 'text-gray-400'}`}>
                           {formatShortTime(chat.lastMessage?.timestamp)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                        {chat.lastMessage?.text || 'Started a conversation'}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className={`text-[11px] truncate ${unreadCount > 0 ? 'font-semibold text-gray-800 dark:text-gray-200' : 'text-gray-500 dark:text-gray-400'}`}>
+                          {chat.lastMessage?.text || 'Started a conversation'}
+                        </p>
+                        <UnreadBadge count={unreadCount} />
+                      </div>
                     </div>
                   </button>
                 );

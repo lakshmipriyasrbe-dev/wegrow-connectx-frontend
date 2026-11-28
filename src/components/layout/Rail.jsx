@@ -4,18 +4,22 @@ import { useAuth } from '../../context/AuthContext';
 import { Bell, MessageSquare, Users2, Calendar, FolderGit2, User, ShieldCheck, CheckSquare } from 'lucide-react';
 
 export const Rail = () => {
-  const { currentApp, setCurrentApp, unreadActivitiesCount, chats } = useApp();
+  const { currentApp, setCurrentApp, unreadActivitiesCount, chats, channels } = useApp();
   const { user } = useAuth();
 
-  // Calculate unread chat messages
+  // Calculate unread chat and teams channel messages
   const unreadChatsCount = chats.reduce((acc, c) => {
     return acc + (c.unreadCounts?.[user?._id] || 0);
+  }, 0);
+
+  const unreadTeamsCount = channels.reduce((acc, ch) => {
+    return acc + (ch.unreadCounts?.[user?._id] || 0);
   }, 0);
 
   const railItems = [
     { id: 'activity', label: 'Activity', icon: Bell, badge: unreadActivitiesCount },
     { id: 'chat', label: 'Chat', icon: MessageSquare, badge: unreadChatsCount },
-    { id: 'teams', label: 'Teams', icon: Users2, badge: 0 },
+    { id: 'teams', label: 'Teams', icon: Users2, badge: unreadTeamsCount },
     { id: 'tasks', label: 'Tasks', icon: CheckSquare, badge: 0 },
     { id: 'calendar', label: 'Calendar', icon: Calendar, badge: 0 },
     { id: 'files', label: 'Files', icon: FolderGit2, badge: 0 },

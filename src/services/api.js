@@ -63,6 +63,7 @@ export const api = {
   getChannels: (brandId) => request(`/channels${brandId ? `?brandId=${brandId}` : ''}`),
   createChannel: (channelData) => request('/channels', { method: 'POST', body: JSON.stringify(channelData) }),
   getChannelMessages: (channelId) => request(`/channels/${channelId}/messages`),
+  markChannelRead: (channelId) => request(`/channels/${channelId}/read`, { method: 'PUT' }),
 
   // Messages
   sendMessage: (msgData) => request('/messages', { method: 'POST', body: JSON.stringify(msgData) }),
@@ -74,6 +75,7 @@ export const api = {
   createChat: (participantIds, name, type) => request('/chats', { method: 'POST', body: JSON.stringify({ participantIds, name, type }) }),
   getChatMessages: (chatId) => request(`/chats/${chatId}/messages`),
   sendChatMessage: (chatId, text, attachments) => request(`/chats/${chatId}/messages`, { method: 'POST', body: JSON.stringify({ text, attachments }) }),
+  markChatRead: (chatId) => request(`/chats/${chatId}/read`, { method: 'PUT' }),
 
   // Calendar
   getCalendarEvents: (params = {}) => {

@@ -161,6 +161,40 @@ export const AppProvider = ({ children }) => {
     }
   }, [currentChannelId, loadChannelMessages]);
 
+  const markChannelRead = useCallback(async (channelId) => {
+    if (!channelId || !user?._id) return;
+    setChannels(prev => prev.map(ch => {
+      if (ch.id !== channelId) return ch;
+      if (!ch.unreadCounts?.[user._id]) return ch;
+      return {
+        ...ch,
+        unreadCounts: {
+          ...(ch.unreadCounts || {}),
+          [user._id]: 0
+        }
+      };
+    }));
+    try {
+      await api.markChannelRead(channelId);
+    } catch (err) {
+      // Ignore if backend does not support /read yet
+    }
+  }, [user?._id]);
+
+  // Clear unread count once the user is actively viewing a channel
+  useEffect(() => {
+    const isVisible =
+      currentApp === 'teams' &&
+      Boolean(currentChannelId) &&
+      (isMobileChannelOpen || (typeof window !== 'undefined' && window.innerWidth >= 768));
+    if (!isVisible || !user?._id) return;
+
+    const active = channels.find(ch => ch.id === currentChannelId);
+    if (active && (active.unreadCounts?.[user._id] || 0) > 0) {
+      markChannelRead(currentChannelId);
+    }
+  }, [currentApp, currentChannelId, isMobileChannelOpen, channels, user?._id, markChannelRead]);
+
   // Load chat messages when currentChatId changes
   const loadChatMessages = useCallback(async (chatId) => {
     if (!chatId) return;
@@ -183,6 +217,40 @@ export const AppProvider = ({ children }) => {
       };
     }
   }, [currentChatId, loadChatMessages]);
+
+  const markChatRead = useCallback(async (chatId) => {
+    if (!chatId || !user?._id) return;
+    setChats(prev => prev.map(c => {
+      if (c._id !== chatId) return c;
+      if (!c.unreadCounts?.[user._id]) return c;
+      return {
+        ...c,
+        unreadCounts: {
+          ...(c.unreadCounts || {}),
+          [user._id]: 0
+        }
+      };
+    }));
+    try {
+      await api.markChatRead(chatId);
+    } catch (err) {
+      // Ignore if backend does not support /read yet
+    }
+  }, [user?._id]);
+
+  // Clear unread count once the user is actively viewing a chat
+  useEffect(() => {
+    const isVisible =
+      currentApp === 'chat' &&
+      Boolean(currentChatId) &&
+      (isMobileChatOpen || (typeof window !== 'undefined' && window.innerWidth >= 768));
+    if (!isVisible || !user?._id) return;
+
+    const active = chats.find(c => c._id === currentChatId);
+    if (active && (active.unreadCounts?.[user._id] || 0) > 0) {
+      markChatRead(currentChatId);
+    }
+  }, [currentApp, currentChatId, isMobileChatOpen, chats, user?._id, markChatRead]);
 
   // Load calendar events
   const loadCalendarEvents = useCallback(async () => {
@@ -232,6 +300,7 @@ export const AppProvider = ({ children }) => {
           setChannelMessages(prev => prev.map(m => {
             if (m._id === newMsg.parentMessageId) {
               const currentReplies = m.replies || [];
+              if (currentReplies.some(r => r._id === newMsg._id)) return m;
               return {
                 ...m,
                 replyCount: (m.replyCount || 0) + 1,
@@ -243,9 +312,54 @@ export const AppProvider = ({ children }) => {
           }));
         } else {
           // New parent post
-          setChannelMessages(prev => [...prev, { ...newMsg, replies: [] }]);
+          setChannelMessages(prev => {
+            if (prev.some(m => m._id === newMsg._id)) return prev;
+            return [...prev, { ...newMsg, replies: [] }];
+          });
         }
       }
+    };
+
+    // Real-time channel unread count update (delivered to user:${userId})
+    const handleChannelUpdated = ({ channelId, unreadCounts, message }) => {
+      const senderId = message?.sender?._id || message?.sender;
+      const isViewingThisChannel =
+        currentApp === 'teams' &&
+        channelId === currentChannelId &&
+        (isMobileChannelOpen || (typeof window !== 'undefined' && window.innerWidth >= 768));
+
+      setChannels(prev => prev.map(ch => {
+        if (ch.id !== channelId) return ch;
+        let nextUnreadCounts;
+        if (isViewingThisChannel) {
+          nextUnreadCounts = { ...(ch.unreadCounts || {}), [user._id]: 0 };
+        } else if (unreadCounts) {
+          nextUnreadCounts = { ...unreadCounts };
+        } else if (senderId && senderId !== user._id) {
+          nextUnreadCounts = {
+            ...(ch.unreadCounts || {}),
+            [user._id]: (ch.unreadCounts?.[user._id] || 0) + 1
+          };
+        } else {
+          nextUnreadCounts = ch.unreadCounts;
+        }
+        return { ...ch, unreadCounts: nextUnreadCounts };
+      }));
+
+      if (isViewingThisChannel && senderId && senderId !== user._id) {
+        api.markChannelRead(channelId).catch(() => {});
+      }
+    };
+
+    // Multi-tab channel read sync
+    const handleChannelRead = ({ channelId, unreadCounts }) => {
+      setChannels(prev => prev.map(ch => {
+        if (ch.id !== channelId) return ch;
+        return {
+          ...ch,
+          unreadCounts: unreadCounts ? { ...unreadCounts } : { ...(ch.unreadCounts || {}), [user._id]: 0 }
+        };
+      }));
     };
 
     // Updated channel message (e.g. reaction)
@@ -271,8 +385,16 @@ export const AppProvider = ({ children }) => {
 
     // New direct chat message
     const handleNewChatMessage = ({ chatId, message }) => {
+      const isViewingThisChat =
+        currentApp === 'chat' &&
+        chatId === currentChatId &&
+        (isMobileChatOpen || (typeof window !== 'undefined' && window.innerWidth >= 768));
+
       if (chatId === currentChatId) {
-        setChatMessages(prev => [...prev, message]);
+        setChatMessages(prev => {
+          if (prev.some(m => m._id === message._id)) return prev;
+          return [...prev, message];
+        });
       }
       setChats(prev => prev.map(c => {
         if (c._id === chatId) {
@@ -286,6 +408,68 @@ export const AppProvider = ({ children }) => {
           };
         }
         return c;
+      }));
+
+      const senderId = message?.sender?._id || message?.sender;
+      if (isViewingThisChat && senderId && senderId !== user._id) {
+        markChatRead(chatId);
+      }
+    };
+
+    // Real-time chat list & unread count update (delivered to user:${userId})
+    const handleChatUpdated = ({ chatId, lastMessage, unreadCounts, message }) => {
+      const senderId = message?.sender?._id || lastMessage?.sender?._id || lastMessage?.sender;
+      const isViewingThisChat =
+        currentApp === 'chat' &&
+        chatId === currentChatId &&
+        (isMobileChatOpen || (typeof window !== 'undefined' && window.innerWidth >= 768));
+
+      setChats(prev => {
+        const idx = prev.findIndex(c => c._id === chatId);
+        if (idx === -1) {
+          api.getChats().then(res => {
+            if (res?.success) setChats(res.chats || []);
+          }).catch(() => {});
+          return prev;
+        }
+
+        const existing = prev[idx];
+        let nextUnreadCounts;
+        if (isViewingThisChat) {
+          nextUnreadCounts = { ...(existing.unreadCounts || {}), [user._id]: 0 };
+        } else if (unreadCounts) {
+          nextUnreadCounts = { ...unreadCounts };
+        } else if (senderId && senderId !== user._id) {
+          nextUnreadCounts = {
+            ...(existing.unreadCounts || {}),
+            [user._id]: (existing.unreadCounts?.[user._id] || 0) + 1
+          };
+        } else {
+          nextUnreadCounts = existing.unreadCounts;
+        }
+
+        const updatedChat = {
+          ...existing,
+          lastMessage: lastMessage || existing.lastMessage,
+          unreadCounts: nextUnreadCounts
+        };
+        const rest = prev.filter(c => c._id !== chatId);
+        return [updatedChat, ...rest];
+      });
+
+      if (isViewingThisChat && senderId && senderId !== user._id) {
+        api.markChatRead(chatId).catch(() => {});
+      }
+    };
+
+    // Multi-tab chat read sync
+    const handleChatRead = ({ chatId, unreadCounts }) => {
+      setChats(prev => prev.map(c => {
+        if (c._id !== chatId) return c;
+        return {
+          ...c,
+          unreadCounts: unreadCounts ? { ...unreadCounts } : { ...(c.unreadCounts || {}), [user._id]: 0 }
+        };
       }));
     };
 
@@ -350,7 +534,11 @@ export const AppProvider = ({ children }) => {
     socketService.on('message:new', handleNewMessage);
     socketService.on('message:updated', handleUpdatedMessage);
     socketService.on('message:deleted', handleDeletedMessage);
+    socketService.on('channel:updated', handleChannelUpdated);
+    socketService.on('channel:read', handleChannelRead);
     socketService.on('chat:message:new', handleNewChatMessage);
+    socketService.on('chat:updated', handleChatUpdated);
+    socketService.on('chat:read', handleChatRead);
     socketService.on('chat:message:updated', handleUpdatedChatMessage);
     socketService.on('user:presence', handleUserPresence);
     socketService.on('typing:start', handleTypingStart);
@@ -364,7 +552,11 @@ export const AppProvider = ({ children }) => {
       socketService.off('message:new', handleNewMessage);
       socketService.off('message:updated', handleUpdatedMessage);
       socketService.off('message:deleted', handleDeletedMessage);
+      socketService.off('channel:updated', handleChannelUpdated);
+      socketService.off('channel:read', handleChannelRead);
       socketService.off('chat:message:new', handleNewChatMessage);
+      socketService.off('chat:updated', handleChatUpdated);
+      socketService.off('chat:read', handleChatRead);
       socketService.off('chat:message:updated', handleUpdatedChatMessage);
       socketService.off('user:presence', handleUserPresence);
       socketService.off('typing:start', handleTypingStart);
@@ -374,7 +566,7 @@ export const AppProvider = ({ children }) => {
       socketService.off('calendar:event:deleted', handleCalendarEventDeleted);
       socketService.off('activity:new', handleNewActivity);
     };
-  }, [user, currentChannelId, currentChatId]);
+  }, [user, currentChannelId, currentChatId, currentApp, isMobileChatOpen, isMobileChannelOpen, markChatRead, markChannelRead]);
 
   // WebRTC PeerConnection Setup
   const setupPeerConnection = (callId, targetUserId, initialLocalStream) => {
@@ -1106,8 +1298,10 @@ export const AppProvider = ({ children }) => {
         setSelectedUserForProfile,
         // Methods
         sendChannelMessage,
+        markChannelRead,
         toggleReaction,
         sendChatMessage,
+        markChatRead,
         startOrGetDirectChat,
         createChannel,
         createMeeting,
